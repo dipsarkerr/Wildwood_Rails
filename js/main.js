@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { CONFIG } from './config.js';
+import { CONFIG } from './config.js?v=rigged2';
 import { createGameTextures } from './textures.js';
 import { World } from './world.js';
-import { Player } from './player.js';
+import { Player } from './player.js?v=rigged2';
 import { PoliceChaser } from './police.js';
 import { ObstacleManager } from './obstacles.js';
 import { Controls } from './controls.js';
@@ -79,7 +79,9 @@ class Game {
       this.player.readyPromise.then((res) => {
         if (res && res.ok && this.charStatusEl) {
           this.charStatusEl.classList.add('loaded');
-          this.charStatusEl.textContent = `Main Character: ${res.name} (2K PBR 3D Model loaded)`;
+          this.charStatusEl.textContent = res.animated
+            ? `Main Character: ${res.name} (Rigged 3D Humanoid — Run, Jump & Slide active)`
+            : `Main Character: ${res.name} (2K PBR 3D Model loaded)`;
         }
       });
     }

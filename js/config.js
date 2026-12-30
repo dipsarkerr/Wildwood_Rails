@@ -35,14 +35,16 @@ export const CONFIG = {
   DESKTOP_MAX_DPR: 3.0,
 
   // ---------------------------------------------------------------------------
-  // Main 3D Character (.glb)
-  // Configured to load Humano_Posed_2608-000-Woman_01 (2K PBR) by default.
+  // Main Rigged & Animated 3D Character (.glb)
+  // Configured to load rigged Humano_Posed_2608-000-Woman_01 (15-bone armature + 2K PBR)
   // ---------------------------------------------------------------------------
-  CHARACTER_MODEL_URL: './assets/humano_woman_2608.glb',
+  CHARACTER_MODEL_URL: './assets/humano_woman_2608.glb?v=rigged2',
   CHARACTER_NAME: 'Humano Woman 2608',
+  CHARACTER_IDLE_CLIP: 'Idle',
   CHARACTER_RUN_CLIP: 'Run',
   CHARACTER_JUMP_CLIP: 'Jump',
   CHARACTER_SLIDE_CLIP: 'Slide',
+  CHARACTER_CAUGHT_CLIP: 'Caught',
   CHARACTER_SCALE: 1.0,
   CHARACTER_ROTATION_Y: Math.PI,
 };

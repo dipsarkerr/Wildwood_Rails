@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { CONFIG } from './config.js';
+import { CONFIG } from './config.js?v=rigged2';
 
 /**
  * Player controller:
@@ -52,8 +52,10 @@ export class Player {
     this.runCycle = 0;
 
     this.usingGLB = false;
+    this.isPlayingNow = false;
+    this.lastRunStepHalf = -1;
     this.mixer = null;
-    this.actions = { run: null, jump: null, slide: null };
+    this.actions = { idle: null, run: null, jump: null, slide: null, caught: null };
     this.activeAction = null;
 
     this.rig = this.buildExplorerCharacter();
@@ -318,7 +320,7 @@ export class Player {
         this.mixer.stopAllAction();
         this.mixer = null;
       }
-      this.actions = { run: null, jump: null, slide: null };
+      this.actions = { idle: null, run: null, jump: null, slide: null, caught: null };
       this.activeAction = null;
 
       model.rotation.set(0, CONFIG.CHARACTER_ROTATION_Y, 0);
@@ -348,6 +350,9 @@ export class Player {
         if (child.isMesh) {
           child.castShadow = true;
           child.receiveShadow = true;
+          if (child.isSkinnedMesh) {
+            child.frustumCulled = false;
+          }
           const mats = Array.isArray(child.material) ? child.material : [child.material];
           for (const mat of mats) {
             if (!mat) continue;
@@ -372,23 +377,41 @@ export class Player {
         this.mixer = new THREE.AnimationMixer(model);
 
         const findClip = (name) =>
-          gltf.animations.find((clip) =>
-            clip.name.toLowerCase().includes(name.toLowerCase())
-          );
+          name
+            ? gltf.animations.find((clip) =>
+                clip.name.toLowerCase().includes(name.toLowerCase())
+              )
+            : null;
 
+        const idleClip = findClip(CONFIG.CHARACTER_IDLE_CLIP || 'Idle');
         const runClip = findClip(CONFIG.CHARACTER_RUN_CLIP) || gltf.animations[0];
         const jumpClip = findClip(CONFIG.CHARACTER_JUMP_CLIP);
         const slideClip = findClip(CONFIG.CHARACTER_SLIDE_CLIP);
+        const caughtClip = findClip(CONFIG.CHARACTER_CAUGHT_CLIP || 'Caught');
 
+        if (idleClip) this.actions.idle = this.mixer.clipAction(idleClip);
         if (runClip) this.actions.run = this.mixer.clipAction(runClip);
         if (jumpClip) {
           this.actions.jump = this.mixer.clipAction(jumpClip);
           this.actions.jump.setLoop(THREE.LoopOnce, 1);
           this.actions.jump.clampWhenFinished = true;
         }
-        if (slideClip) this.actions.slide = this.mixer.clipAction(slideClip);
+        if (slideClip) {
+          this.actions.slide = this.mixer.clipAction(slideClip);
+          this.actions.slide.setLoop(THREE.LoopOnce, 1);
+          this.actions.slide.clampWhenFinished = true;
+        }
+        if (caughtClip) {
+          this.actions.caught = this.mixer.clipAction(caughtClip);
+          this.actions.caught.setLoop(THREE.LoopOnce, 1);
+          this.actions.caught.clampWhenFinished = true;
+        }
 
-        this.switchAnimation('run');
+        if (!this.isPlayingNow && this.actions.idle) {
+          this.switchAnimation('idle', 0.05);
+        } else {
+          this.switchAnimation('run', 0.05);
+        }
       }
 
       return { ok: true, animated: hasClips, name: displayName || url };
@@ -403,13 +426,19 @@ export class Player {
     }
   }
 
-  switchAnimation(name) {
+  switchAnimation(name, fadeDuration = 0.12, forceRestart = false) {
     const nextAction = this.actions[name];
-    if (!nextAction || nextAction === this.activeAction) return;
+    if (!nextAction) return;
+    if (nextAction === this.activeAction) {
+      if (forceRestart) {
+        nextAction.reset().play();
+      }
+      return;
+    }
 
-    nextAction.reset().fadeIn(0.12).play();
+    nextAction.reset().fadeIn(fadeDuration).play();
     if (this.activeAction) {
-      this.activeAction.fadeOut(0.12);
+      this.activeAction.fadeOut(fadeDuration);
     }
     this.activeAction = nextAction;
   }
@@ -428,6 +457,8 @@ export class Player {
     this.stumbleTimer = 0;
     this.isCaught = false;
     this.caughtTimer = 0;
+    this.isPlayingNow = true;
+    this.lastRunStepHalf = -1;
 
     this.group.position.set(this.x, 0, 0);
     this.visualGroup.position.set(0, 0, 0);
@@ -441,7 +472,7 @@ export class Player {
       p.mesh.visible = false;
     }
 
-    this.switchAnimation('run');
+    this.switchAnimation('run', 0.08, true);
   }
 
   moveLeft() {
@@ -483,6 +514,9 @@ export class Player {
     this.isJumping = false;
     this.y = 0;
     this.velocityY = 0;
+    if (this.actions.caught) {
+      this.switchAnimation('caught', 0.1, true);
+    }
   }
 
   jump() {
@@ -493,7 +527,7 @@ export class Player {
     this.slideTimer = 0;
     this.isJumping = true;
     this.velocityY = CONFIG.JUMP_FORCE;
-    this.switchAnimation('jump');
+    this.switchAnimation('jump', 0.08, true);
     return true;
   }
 
@@ -509,7 +543,7 @@ export class Player {
     const wasSliding = this.isSliding;
     this.isSliding = true;
     this.slideTimer = CONFIG.SLIDE_DURATION;
-    this.switchAnimation('slide');
+    this.switchAnimation('slide', 0.09, true);
     return !wasSliding;
   }
 
@@ -601,22 +635,75 @@ export class Player {
       1
     );
 
+    this.isPlayingNow = isPlaying;
+
     // 4. Character animation update
     if (this.usingGLB) {
       if (this.mixer) {
-        const speedRatio = isPlaying ? currentSpeed / CONFIG.START_SPEED : 0.55;
-        if (this.actions.run && this.activeAction === this.actions.run) {
-          this.actions.run.timeScale = THREE.MathUtils.clamp(speedRatio, 0.55, 1.75);
-        }
-        this.mixer.update(dt);
-        if (!this.actions.slide && this.glbModel) {
-          this.visualGroup.position.y = this.y + 0.09 * this.slideBlend;
-          this.visualGroup.position.z = -0.82 * this.slideBlend;
-          this.visualGroup.rotation.x = this.slideBlend * 1.12;
+        if (!isPlaying) {
+          if (this.actions.idle && this.activeAction !== this.actions.idle) {
+            this.switchAnimation('idle', 0.18);
+          }
+          this.visualGroup.position.set(0, 0, 0);
+          this.visualGroup.rotation.x = THREE.MathUtils.lerp(
+            this.visualGroup.rotation.x,
+            0,
+            Math.min(1, 10 * dt)
+          );
+          this.visualGroup.rotation.y = THREE.MathUtils.lerp(
+            this.visualGroup.rotation.y,
+            Math.PI * 0.85,
+            Math.min(1, 8 * dt)
+          );
+          this.mixer.update(dt);
         } else {
-          this.visualGroup.position.y = this.y;
-          this.visualGroup.position.z = 0;
-          this.visualGroup.rotation.x = 0;
+          if (
+            !this.isJumping &&
+            !this.isSliding &&
+            this.actions.run &&
+            this.activeAction !== this.actions.run
+          ) {
+            this.switchAnimation('run', 0.1);
+          }
+
+          const speedRatio = currentSpeed / CONFIG.START_SPEED;
+          if (this.actions.run && this.activeAction === this.actions.run) {
+            this.actions.run.timeScale = THREE.MathUtils.clamp(speedRatio * 1.12, 0.85, 1.9);
+          }
+
+          this.mixer.update(dt);
+
+          // Trigger gravel footstep SFX synchronized with each skeletal left/right foot strike
+          if (
+            this.actions.run &&
+            this.activeAction === this.actions.run &&
+            !this.isJumping &&
+            !this.isSliding
+          ) {
+            const clipDur = Math.max(0.01, this.actions.run.getClip().duration);
+            const phase = (this.actions.run.time % clipDur) / clipDur;
+            const stepHalf = phase < 0.5 ? 0 : 1;
+            if (this.lastRunStepHalf !== -1 && stepHalf !== this.lastRunStepHalf) {
+              if (this.onFootstep) this.onFootstep();
+            }
+            this.lastRunStepHalf = stepHalf;
+          }
+
+          this.visualGroup.rotation.y = THREE.MathUtils.lerp(
+            this.visualGroup.rotation.y,
+            0,
+            Math.min(1, 16 * dt)
+          );
+
+          if (!this.actions.slide && this.glbModel) {
+            this.visualGroup.position.y = this.y + 0.09 * this.slideBlend;
+            this.visualGroup.position.z = -0.82 * this.slideBlend;
+            this.visualGroup.rotation.x = this.slideBlend * 1.12;
+          } else {
+            this.visualGroup.position.y = this.y;
+            this.visualGroup.position.z = 0;
+            this.visualGroup.rotation.x = 0;
+          }
         }
       } else {
         // Procedural sprint, jump & un-clipped slide motion for static/scanned 3D .glb characters
@@ -784,11 +871,15 @@ export class Player {
     this.group.position.z = THREE.MathUtils.lerp(this.group.position.z, 0.35, blend);
 
     if (this.usingGLB) {
-      if (this.mixer) this.mixer.update(dt * 0.25);
+      if (this.mixer) {
+        this.mixer.update(this.actions.caught ? dt : dt * 0.25);
+      }
       this.visualGroup.position.y = THREE.MathUtils.lerp(this.visualGroup.position.y, 0, blend);
       this.visualGroup.position.z = THREE.MathUtils.lerp(this.visualGroup.position.z, 0, blend);
-      this.visualGroup.rotation.x = THREE.MathUtils.lerp(this.visualGroup.rotation.x, 0.16, blend);
-      this.visualGroup.rotation.y = THREE.MathUtils.lerp(this.visualGroup.rotation.y, -0.48, blend);
+      const targetRx = this.actions.caught ? 0 : 0.16;
+      const targetRy = this.actions.caught ? 0 : -0.48;
+      this.visualGroup.rotation.x = THREE.MathUtils.lerp(this.visualGroup.rotation.x, targetRx, blend);
+      this.visualGroup.rotation.y = THREE.MathUtils.lerp(this.visualGroup.rotation.y, targetRy, blend);
       return;
     }
 
