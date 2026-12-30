@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#182419" />
+  <title>Wildwood Rails — 3D Forest Endless Runner</title>
+  <link rel="stylesheet" href="./style.css" />
+
+  <!-- Official Three.js CDN Import Map -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app-shell">
+    <div id="game-container">
+      <!-- 3D Forest Railway Viewport -->
+      <canvas id="game-canvas" aria-label="3D Forest Railway Runner"></canvas>
+
+      <!-- Top Expedition HUD (Zero blur filters for smooth mobile 60 FPS) -->
+      <header id="hud" aria-live="polite">
+        <!-- Top-Left: Pause/Restart, Magnet Meter & Distance -->
+        <div class="hud-col hud-left">
+          <div class="hud-row">
+            <button id="pause-btn" class="hud-icon-btn" type="button" title="Pause / Resume" aria-label="Pause or Resume">
+              &#10074;&#10074;
+            </button>
+            <button id="sound-btn" class="hud-icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">
+              &#128266;
+            </button>
+            <button id="hud-restart-btn" class="hud-icon-btn" type="button" title="Restart Run" aria-label="Restart Run">
+              &#8635;
+            </button>
+            <div id="magnet-meter" class="power-bar" title="Coin Magnet Timer">
+              <span class="magnet-glyph" aria-hidden="true">&#8746;</span>
+              <div class="power-track">
+                <div id="magnet-fill" class="power-fill"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hud-row">
+            <div class="distance-pill">
+              <span id="distance-value">0000</span><span class="unit"> m</span>
+            </div>
+            <button id="view-toggle-btn" class="view-pill-btn" type="button" title="Toggle Portrait / Wide View">
+              Wide View
+            </button>
+          </div>
+        </div>
+
+        <!-- Top-Right: Multiplier, Padded Score & Star Coins -->
+        <div class="hud-col hud-right">
+          <div class="score-banner">
+            <span id="multiplier-value" class="mult-text">x1</span>
+            <span class="star-badge" aria-hidden="true">&#9733;</span>
+            <div class="score-stack">
+              <span id="score-value" class="score-digits">000000</span>
+              <span class="score-caption">SCORE</span>
+            </div>
+          </div>
+
+          <div class="coin-banner">
+            <span id="coins-value" class="coin-digits">0</span>
+            <span class="coin-medal" aria-hidden="true">&#9733;</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Start Screen Overlay -->
+      <section id="start-screen" class="overlay-card" aria-labelledby="game-title">
+        <div class="card-inner">
+          <p class="eyebrow">3D FOREST RAILWAY RUNNER</p>
+          <h1 id="game-title">WILDWOOD RAILS</h1>
+          <p class="subtitle">
+            Sprint along the overgrown woodland tracks, collect golden star medallions, and dodge vintage steam trains.
+          </p>
+
+          <ul class="legend-list" aria-label="Track hazards and items">
+            <li><span class="dot dot-train"></span><strong>Locomotives &amp; Coaches:</strong> Switch tracks</li>
+            <li><span class="dot dot-low"></span><strong>Timber Barricade:</strong> Jump over</li>
+            <li><span class="dot dot-high"></span><strong>Signal &amp; Branch Arch:</strong> Slide under</li>
+            <li><span class="dot dot-coin"></span><strong>Star Coins &amp; Magnets:</strong> Boost score</li>
+          </ul>
+
+          <div class="button-stack">
+            <button id="start-btn" class="primary-btn" type="button">START RUN</button>
+            <label for="glb-file-input" class="secondary-btn file-upload-btn">
+              LOAD CHARACTER (.GLB)
+            </label>
+            <input id="glb-file-input" type="file" accept=".glb,.gltf" class="hidden" />
+          </div>
+          <p id="character-status" class="char-status">Main Character: Humano Woman 2608 (2K PBR 3D Model)</p>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section id="pause-screen" class="overlay-card hidden" aria-labelledby="pause-title">
+        <div class="card-inner">
+          <p class="eyebrow">GAME PAUSED</p>
+          <h2 id="pause-title">TAKE A BREATHER</h2>
+          <div class="button-stack">
+            <button id="resume-btn" class="primary-btn" type="button">RESUME RUN</button>
+            <button id="pause-restart-btn" class="secondary-btn" type="button">RESTART RUN</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Game Over Overlay -->
+      <section id="gameover-screen" class="overlay-card hidden" aria-labelledby="gameover-title">
+        <div class="card-inner">
+          <p id="gameover-eyebrow" class="eyebrow eyebrow-alert">CAUGHT BY RAILWAY POLICE</p>
+          <h2 id="gameover-title">APPREHENDED!</h2>
+
+          <div class="score-summary">
+            <div class="summary-box">
+              <span class="summary-label">SCORE</span>
+              <span id="final-score" class="summary-value">0</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-label">BEST</span>
+              <span id="final-best" class="summary-value">0</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-label">DISTANCE</span>
+              <span id="final-distance" class="summary-value">0 m</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-label">COINS</span>
+              <span id="final-coins" class="summary-value summary-gold">0</span>
+            </div>
+          </div>
+
+          <button id="restart-btn" class="primary-btn" type="button">RESTART RUN</button>
+        </div>
+      </section>
+
+      <!-- Large On-Screen Touch & Test Buttons -->
+      <nav id="touch-controls" aria-label="Game controls">
+        <button id="btn-left" class="ctrl-btn" type="button" aria-label="Move Left">
+          <span class="ctrl-icon" aria-hidden="true">&#9664;</span>
+          <span class="ctrl-label">LEFT</span>
+        </button>
+        <button id="btn-jump" class="ctrl-btn ctrl-btn-action" type="button" aria-label="Jump">
+          <span class="ctrl-icon" aria-hidden="true">&#9650;</span>
+          <span class="ctrl-label">JUMP</span>
+        </button>
+        <button id="btn-slide" class="ctrl-btn ctrl-btn-action" type="button" aria-label="Slide">
+          <span class="ctrl-icon" aria-hidden="true">&#9660;</span>
+          <span class="ctrl-label">SLIDE</span>
+        </button>
+        <button id="btn-right" class="ctrl-btn" type="button" aria-label="Move Right">
+          <span class="ctrl-icon" aria-hidden="true">&#9654;</span>
+          <span class="ctrl-label">RIGHT</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
